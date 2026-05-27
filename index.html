@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quillo | Minimalist Email</title>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="https://apis.google.com/js/api.js"></script>
+    <style>
+        :root {
+            --bg-color: #fdfaf6;
+            --accent-color: #ffde59;
+            --border-color: #111111;
+            --text-color: #111111;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* Sidebar Navigation */
+        .sidebar {
+            width: 280px;
+            background-color: var(--accent-color);
+            border-right: 4px solid var(--border-color);
+            padding: 30px 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .brand {
+            font-size: 2.5rem;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: -2px;
+            margin-bottom: 40px;
+            border-bottom: 4px solid var(--border-color);
+            padding-bottom: 10px;
+        }
+
+        .btn {
+            background-color: #ffffff;
+            color: var(--text-color);
+            border: 3px solid var(--border-color);
+            padding: 12px 20px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            font-family: inherit;
+            cursor: pointer;
+            box-shadow: 4px 4px 0px var(--border-color);
+            transition: all 0.1s ease;
+            text-align: left;
+            margin-bottom: 15px;
+        }
+
+        .btn:active {
+            transform: translate(4px, 4px);
+            box-shadow: 0px 0px 0px var(--border-color);
+        }
+
+        /* Main Content - Journal View */
+        .main-content {
+            flex-grow: 1;
+            padding: 40px;
+            overflow-y: auto;
+            background-image: radial-gradient(#d1d1d1 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 40px;
+        }
+
+        .header h1 {
+            font-size: 2rem;
+            text-transform: uppercase;
+        }
+
+        /* Journal Entry (Email) Cards */
+        .email-feed {
+            display: flex;
+            flex-direction: column;
+            gap: 30px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        .journal-entry {
+            background-color: #ffffff;
+            border: 4px solid var(--border-color);
+            padding: 30px;
+            box-shadow: 8px 8px 0px var(--border-color);
+            position: relative;
+        }
+
+        .entry-meta {
+            font-size: 0.9rem;
+            font-weight: bold;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 2px dashed var(--border-color);
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .entry-subject {
+            font-size: 1.5rem;
+            font-weight: 900;
+            margin-bottom: 20px;
+            line-height: 1.2;
+        }
+
+        .entry-body {
+            line-height: 1.6;
+            font-size: 1.1rem;
+            white-space: pre-wrap;
+        }
+
+        #auth-status {
+            font-size: 0.9rem;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <aside class="sidebar">
+        <div>
+            <div class="brand">Quillo.</div>
+            <button class="btn" id="compose-btn">Write Entry</button>
+            <button class="btn" onclick="listMessages()">Read Journal</button>
+        </div>
+        <div>
+            <button class="btn" id="authorize_button" onclick="handleAuthClick()">Connect Google</button>
+            <button class="btn" id="signout_button" onclick="handleSignoutClick()" style="display: none;">Sign Out</button>
+            <p id="auth-status">Status: Disconnected</p>
+        </div>
+    </aside>
+
+    <main class="main-content">
+        <div class="header">
+            <h1>Your Entries</h1>
+        </div>
+        <div class="email-feed" id="content">
+            <!-- Emails will be injected here -->
+        </div>
+    </main>
+
+    <script>
+        const CLIENT_ID = 'YOUR_CLIENT_ID_HERE.apps.googleusercontent.com';
+        const DISCOVERY_DOC = 'https://www.googleapis.com/discovery/v1/apis/gmail/v1/rest';
+        const SCOPES = 'https://www.googleapis.com/auth/gmail.readonly';
+
+        let tokenClient;
+        let gapiInited = false;
+        let gisInited = false;
+
+        document.getElementById('authorize_button').style.visibility = 'hidden';
+
+        function gapiLoaded() {
+            gapi.load('client', initializeGapiClient);
+        }
+
+        async function initializeGapiClient() {
+            await gapi.client.init({
+                discoveryDocs: [DISCOVERY_DOC],
+            });
+            gapiInited = true;
+            maybeEnableButtons();
+        }
+
+        function gisLoaded() {
+            tokenClient = google.accounts.oauth2.initTokenClient({
+                client_id: CLIENT_ID,
+                scope: SCOPES,
+                callback: '', // defined later
+            });
+            gisInited = true;
+            maybeEnableButtons();
+        }
+
+        function maybeEnableButtons() {
+            if (gapiInited && gisInited) {
+                document.getElementById('authorize_button').style.visibility = 'visible';
+            }
+        }
+
+        function handleAuthClick() {
+            tokenClient.callback = async (resp) => {
+                if (resp.error !== undefined) {
+                    throw (resp);
+                }
+                document.getElementById('signout_button').style.display = 'block';
+                document.getElementById('authorize_button').style.display = 'none';
+                document.getElementById('auth-status').innerText = 'Status: Connected';
+                await listMessages();
+            };
+            if (gapi.client.getToken() === null) {
+                tokenClient.requestAccessToken({prompt: 'consent'});
+            } else {
+                tokenClient.requestAccessToken({prompt: ''});
+            }
+        }
+
+        function handleSignoutClick() {
+            const token = gapi.client.getToken();
+            if (token !== null) {
+                google.accounts.oauth2.revoke(token.access_token);
+                gapi.client.setToken('');
+                document.getElementById('content').innerHTML = '';
+                document.getElementById('authorize_button').style.display = 'block';
+                document.getElementById('signout_button').style.display = 'none';
+                document.getElementById('auth-status').innerText = 'Status: Disconnected';
+            }
+        }
+
+        async function listMessages() {
+            let response;
+            try {
+                response = await gapi.client.gmail.users.messages.list({
+                    'userId': 'me',
+                    'maxResults': 10,
+                });
+            } catch (err) {
+                document.getElementById('content').innerText = err.message;
+                return;
+            }
+            
+            const messages = response.result.messages;
+            if (!messages || messages.length == 0) {
+                document.getElementById('content').innerText = 'No entries found.';
+                return;
+            }
+
+            document.getElementById('content').innerHTML = ''; // clear loading state
+            
+            for (const message of messages) {
+                fetchMessage(message.id);
+            }
+        }
+
+        async function fetchMessage(id) {
+            const response = await gapi.client.gmail.users.messages.get({
+                'userId': 'me',
+                'id': id,
+                'format': 'full'
+            });
+
+            const msg = response.result;
+            const headers = msg.payload.headers;
+            
+            const subject = headers.find(h => h.name === 'Subject')?.value || 'No Subject';
+            const from = headers.find(h => h.name === 'From')?.value || 'Unknown';
+            const date = new Date(parseInt(msg.internalDate)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+            // Extract plain text body for journal vibe
+            let body = "No text content.";
+            if (msg.payload.parts) {
+                const textPart = msg.payload.parts.find(p => p.mimeType === 'text/plain');
+                if (textPart && textPart.body.data) {
+                    body = atob(textPart.body.data.replace(/-/g, '+').replace(/_/g, '/'));
+                }
+            } else if (msg.payload.body && msg.payload.body.data) {
+                body = atob(msg.payload.body.data.replace(/-/g, '+').replace(/_/g, '/'));
+            }
+
+            // Clean up messy email signatures/replies for a cleaner read
+            body = body.split(/--/)[0].trim(); 
+
+            renderJournalEntry(subject, from, date, body);
+        }
+
+        function renderJournalEntry(subject, from, date, body) {
+            const feed = document.getElementById('content');
+            
+            const entry = document.createElement('div');
+            entry.className = 'journal-entry';
+            
+            entry.innerHTML = `
+                <div class="entry-meta">
+                    <span>From: ${from.split('<')[0].trim()}</span>
+                    <span>${date}</span>
+                </div>
+                <div class="entry-subject">${subject}</div>
+                <div class="entry-body">${body}</div>
+            `;
+            
+            feed.appendChild(entry);
+        }
+    </script>
+    <script async defer src="https://apis.google.com/js/api.js" onload="gapiLoaded()"></script>
+    <script async defer src="https://accounts.google.com/gsi/client" onload="gisLoaded()"></script>
+</body>
+</html>
